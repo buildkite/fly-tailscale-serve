@@ -23,6 +23,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"tailscale.com/client/local"
+	_ "tailscale.com/feature/identityfederation"
 	"tailscale.com/tsnet"
 )
 

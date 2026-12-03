@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,6 +9,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"tailscale.com/tsnet"
 )
 
 func validCLI() cli {
@@ -385,4 +388,39 @@ func searchString(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestTsnetExchangesOIDCTokenWithControl(t *testing.T) {
+	exchanged := make(chan struct{}, 1)
+	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/oauth/token-exchange" {
+			select {
+			case exchanged <- struct{}{}:
+			default:
+			}
+		}
+		http.Error(w, "forbidden", http.StatusForbidden)
+	}))
+	defer control.Close()
+
+	ts := &tsnet.Server{
+		Dir:           t.TempDir(),
+		Hostname:      "oidc-test",
+		ControlURL:    control.URL,
+		AdvertiseTags: []string{"tag:test"},
+		ClientID:      "client-id",
+		IDToken:       "id-token",
+		Logf:          func(string, ...any) {},
+	}
+	defer func() { _ = ts.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _ = ts.Up(ctx)
+
+	select {
+	case <-exchanged:
+	default:
+		t.Fatal("tsnet did not exchange the OIDC token; is tailscale.com/feature/identityfederation imported?")
+	}
 }
